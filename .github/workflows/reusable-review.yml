@@ -1,0 +1,53 @@
+name: AI Review (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      pr_number:
+        type: number
+        required: true
+    secrets:
+      OPENROUTER_API_KEY:
+        required: true
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Checkout SEM "repository:" pega o repo que CHAMOU o workflow (api ou web),
+      # não o repo central — é assim que o reusable workflow "enxerga" o código do PR.
+      - name: Checkout do repo alvo (api ou web)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Checkout do repo central (só pra pegar o script)
+        uses: actions/checkout@v4
+        with:
+          repository: jvrtdev/ai-review-shared # repo PÚBLICO, não precisa de token
+          ref: main
+          path: _review-shared
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Capturar diff do PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh pr diff ${{ inputs.pr_number }} > /tmp/pr.diff
+
+      - name: Rodar review de IA
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          DIFF_PATH: /tmp/pr.diff
+        run: node _review-shared/scripts/ai-review/review.mjs
